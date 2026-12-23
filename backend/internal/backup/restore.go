@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -106,10 +107,37 @@ func targetState(ctx context.Context, c pgConn) (tables int, hasData bool, err e
 	return
 }
 
+// withoutCredentialData is the table of contents of a dump with the data of the credential tables switched off, and whether there
+// was any. A package made before a table joined the list still carries its rows, and rows of kosync_seen point at app tokens that are
+// not in any package: loading them fails on the foreign key.
+func withoutCredentialData(listing string) (string, bool) {
+	lines, found := strings.Split(listing, "\n"), false
+	for i, line := range lines {
+		for _, t := range credentialTables {
+			if !strings.HasPrefix(line, ";") && strings.Contains(line, " TABLE DATA public "+t+" ") {
+				lines[i], found = ";"+line, true
+			}
+		}
+	}
+	return strings.Join(lines, "\n"), found
+}
+
 func restoreInto(ctx context.Context, c pgConn, dump string, single bool) error {
 	args := []string{"--no-owner", "--no-privileges", "--exit-on-error", "--dbname=" + c.dbname}
 	if single {
 		args = append(args, "--single-transaction")
+	}
+	var listing bytes.Buffer
+	if err := listDump(ctx, c, dump, &listing); err != nil {
+		return err
+	}
+	if kept, found := withoutCredentialData(listing.String()); found {
+		list := dump + ".list"
+		if err := os.WriteFile(list, []byte(kept), 0o600); err != nil {
+			return err
+		}
+		defer os.Remove(list)
+		args = append(args, "--use-list="+list)
 	}
 	f, err := os.Open(dump)
 	if err != nil {
