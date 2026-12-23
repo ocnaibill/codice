@@ -6,8 +6,10 @@ import { LOW_SPACE, STALE_AFTER, STUCK_AFTER } from '../systemLimits';
 import { LoadError } from '../../../components/ui/LoadError';
 import { Notice } from '../../../components/ui/Notice';
 import { AskPassword } from './AskPassword';
+import { CopyCommand } from './CopyCommand';
 import { PairingSwitch } from './PairingSwitch';
 import { PerformanceSection } from './PerformanceSection';
+import { UpdatesSection } from './UpdatesSection';
 import { Btn, Loading, Section } from './ui';
 
 const COMPONENTS = {
@@ -109,42 +111,6 @@ function Space({ storage }) {
         </Notice>
       )}
     </>
-  );
-}
-
-function CopyCommand({ label, command }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // No clipboard (an address that is not secure): the command stays selectable on screen.
-      setCopied(false);
-    }
-  };
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[11px] uppercase tracking-wide text-ink-soft">{label}</span>
-      <div className="flex items-stretch gap-2">
-        <input
-          readOnly
-          value={command}
-          aria-label={label}
-          onFocus={(event) => event.target.select()}
-          className="min-w-0 flex-1 rounded bg-surface px-3 py-2 font-mono text-[12px] text-ink outline-none"
-        />
-        <button
-          type="button"
-          onClick={copy}
-          aria-label={`Copiar ${label.toLowerCase()}`}
-          className="shrink-0 rounded bg-surface-alt px-3 text-[12px] font-medium text-ink hover:brightness-95"
-        >
-          {copied ? 'Copiado' : 'Copiar'}
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -341,6 +307,7 @@ export function SystemTab({ isOwner = false }) {
   return (
     <div className="flex flex-col gap-5">
       <Health />
+      <UpdatesSection isOwner={isOwner} />
       <Services />
       <Section title="Fila de trabalhos e espaço" hint="O que o sistema tem para fazer e quanto lugar sobra para os livros e as capas.">
         {isLoading && <Loading />}

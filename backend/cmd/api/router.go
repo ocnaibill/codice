@@ -19,6 +19,7 @@ import (
 	appMiddleware "github.com/ocnaibill/codice/backend/internal/middleware"
 	"github.com/ocnaibill/codice/backend/internal/sessions"
 	"github.com/ocnaibill/codice/backend/internal/storage"
+	"github.com/ocnaibill/codice/backend/internal/updates"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -43,6 +44,8 @@ type routerDeps struct {
 	DataExport *handlers.DataExportHandler
 	// BackupPanel is what the owner's backup buttons run; the zero value is "not set up".
 	BackupPanel backup.Panel
+	// Updates knows the new versions and asks the updater for one (DEC-204).
+	Updates *updates.Service
 	// Directory is the LDAP directory, nil when it is not configured.
 	Directory     ldapauth.Directory
 	DirectoryHost string
@@ -331,6 +334,11 @@ func newRouter(d routerDeps) http.Handler {
 	r.With(owner).Post("/admin/trash/policy/apply", trashHandler.ApplyPolicy)
 	r.With(staff).Get("/admin/logins", loginsAdmin.List)
 	r.With(owner).Put("/admin/logins/settings", loginsAdmin.SetRetention)
+	updatesAdmin := &handlers.UpdatesHandler{Updates: d.Updates}
+	r.With(staff).Get("/admin/updates", updatesAdmin.Get)
+	r.With(owner, authRateLimit).Post("/admin/updates/check", updatesAdmin.Check)
+	r.With(owner).Put("/admin/updates/settings", updatesAdmin.Configure)
+	r.With(owner, authRateLimit).Post("/admin/updates/run", updatesAdmin.Run)
 	r.With(staff).Get("/admin/backup", backupAdmin.Get)
 	// The owner makes and checks a package from the panel (DEC-123): the password is asked again, so the
 	// attempts have the limit of the sign-in. Restoring and downloading stay with codice-admin.

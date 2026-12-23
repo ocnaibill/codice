@@ -8,6 +8,17 @@ const NOTICE_TEXT = {
   owner_recovery_reset: () => 'Alguém com acesso ao servidor gerou um link de recuperação para a conta do dono. Todas as sessões do dono foram encerradas. Se não foi você, ou quem cuida do servidor, trate como um incidente.',
   instance_restored: (details) => `A instância foi restaurada de um backup${details?.backupCreatedAt ? ` feito em ${new Date(details.backupCreatedAt).toLocaleString('pt-BR')}` : ''}. Tudo o que aconteceu depois dele se perdeu, e sessões, tokens de aplicativo e convites precisam ser emitidos de novo. Confira se está tudo como esperado.`,
   owner_recovery_transfer: (details) => `A titularidade foi transferida por um comando no servidor${details?.from ? `: de ${details.from} para ${details.to}` : ''}. O antigo dono passou a ser ${ROLE[details?.formerRole] || 'leitor'}.`,
+  update_succeeded: (details) => `O Códice foi atualizado da versão ${details?.from} para a ${details?.to}. As novidades estão no CHANGELOG do projeto.`,
+  update_rolled_back: (details) => `A atualização para a versão ${details?.to} não deu certo, e o Códice voltou sozinho para a ${details?.from}, com tudo como estava. O motivo está em Administração → Sistema.`,
+  update_failed: (details) => `A atualização para a versão ${details?.to} não foi feita, e nada mudou. O motivo está em Administração → Sistema.`,
+  update_stuck: (details) => `A atualização para a versão ${details?.to} parou no meio e não conseguiu voltar sozinha. Veja em Administração → Sistema o que fazer.`,
+};
+
+// Good news, and news that asks for nothing: not in the color of an incident.
+const CALM = {
+  update_succeeded: 'border-success/30 bg-success-soft/40 text-ink',
+  update_rolled_back: 'border-warning/30 bg-warning-soft/50 text-ink',
+  update_failed: 'border-warning/30 bg-warning-soft/50 text-ink',
 };
 
 /**
@@ -29,9 +40,9 @@ export function OwnershipBanner({ me }) {
   return (
     <div className="flex flex-col gap-2 px-4 pt-3 sm:px-6">
       {notices.map((notice) => (
-        <div key={notice.id} role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-danger/30 bg-danger-soft/40 p-3 text-[13px] text-danger">
+        <div key={notice.id} role={CALM[notice.kind] ? 'status' : 'alert'} className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-[13px] ${CALM[notice.kind] ?? 'border-danger/30 bg-danger-soft/40 text-danger'}`}>
           <span>{(NOTICE_TEXT[notice.kind] || (() => 'Aviso de segurança.'))(notice.details)}</span>
-          <button onClick={() => ack.mutate(notice.id)} className="rounded bg-white px-3 py-1 text-[12px] text-danger hover:brightness-95">Entendi</button>
+          <button onClick={() => ack.mutate(notice.id)} className="rounded bg-white px-3 py-1 text-[12px] hover:brightness-95">Entendi</button>
         </div>
       ))}
 

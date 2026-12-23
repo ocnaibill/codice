@@ -41,6 +41,16 @@ describe('OwnershipBanner', () => {
     expect(view.text()).toContain('de boss para ana');
   });
 
+  it('tells how an update ended, as an alarm only when someone has to act (DEC-204)', async () => {
+    answer({ transfer: null });
+    const notice = (id, kind) => ({ id, kind, details: { from: '1.0.0', to: '1.1.0' } });
+    view = await mount(<OwnershipBanner me={{ notices: [notice(1, 'update_succeeded'), notice(2, 'update_rolled_back'), notice(3, 'update_failed'), notice(4, 'update_stuck')] }} />);
+    expect(view.text()).toContain('foi atualizado da versão 1.0.0 para a 1.1.0');
+    expect(view.text()).toContain('voltou sozinho para a 1.0.0');
+    expect(view.container.querySelectorAll('[role="status"]').length).toBe(3);
+    expect(view.container.querySelector('[role="alert"]').textContent).toContain('parou no meio');
+  });
+
   it('shows the offer to the target and changes nothing until the password is entered', async () => {
     answer({ transfer: { from: 'boss', to: 'ana', formerRole: 'admin', expiresAt: '2026-09-30T00:00:00Z' }, outgoing: false });
     api.post.mockResolvedValue({});
