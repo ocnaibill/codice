@@ -10,6 +10,8 @@ alias dc='docker compose -f docker-compose.full.yml'
 
 ## 1. Primeiro dia
 
+**Instalou com o `install.sh`?** Os passos 1 e 2 já estão feitos (falta guardar a cópia do `.env`), e o alcance do passo 3 foi a sua resposta: para mudar, edite `CODICE_BIND` no `.env` e rode `docker compose up -d` na pasta. Para ligar ou desligar depois as atualizações pelo painel, é a linha `COMPOSE_PROFILES` (seção 3).
+
 1. **Segredos.** `cp .env.example .env` e troque **todos** os valores de exemplo (`openssl rand -hex 24`; caracteres seguros para URL). Obrigatórios: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `JWT_SECRET`. A API se recusa a subir com o `JWT_SECRET` de exemplo. **Guarde uma cópia do `.env` fora do servidor:** ele não vai em nenhum backup.
 2. **Subir.** `dc up -d --build`. Abra `http://localhost:8080`; na primeira visita você cria o **dono**.
 3. **Alcance.** O site só escuta em `127.0.0.1`. Para outros aparelhos da rede, `CODICE_BIND=0.0.0.0`. Para a internet, deixe em `127.0.0.1` e ponha na frente um proxy ou túnel com HTTPS (o Códice não termina TLS). Atrás de um proxy ou túnel defina `CODICE_PUBLIC_URL=https://seu.endereco` (senão os links do OPDS saem em `http://`) e, se o proxy roda **no próprio host**, `CODICE_TRUSTED_PROXIES` (ver a seção 6).
@@ -246,6 +248,6 @@ Dito com franqueza, para ninguém achar que existe:
 
 1. No `CHANGELOG.md`, troque "Não lançado" por `## X.Y.Z (dd/mm/aaaa)`, revise o texto (é o que as pessoas leem) e deixe uma seção "Não lançado" vazia acima. Leve à `main` por um PR.
 2. Crie a etiqueta no commit da `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. O GitHub roda todos os testes, publica as sete imagens no `ghcr.io` e, **só se tudo passar**, cria o release com as novidades. Uma etiqueta fora da `main` ou sem seção no `CHANGELOG.md` é recusada.
+3. O GitHub roda todos os testes, publica as sete imagens no `ghcr.io` e, **só se tudo passar**, cria o release com as novidades, o `docker-compose.full.yml` e o `install.sh` daquela versão, e por fim instala de verdade com ele e atualiza pelo painel uma instância da versão anterior. Se só esse último passo ("Installer") falhar, a versão já está publicada: corrija numa versão nova. Uma etiqueta fora da `main` ou sem seção no `CHANGELOG.md` é recusada.
 
-**Só na primeira vez:** o GitHub cria os pacotes como privados. Em *Packages*, torne públicos os sete `codice-*`; até lá ninguém de fora consegue baixá-los.
+**Num fork, confira na primeira vez** se os sete pacotes `codice-*` estão públicos, em *Packages*; se não estiverem, ninguém de fora consegue baixá-los. Os deste projeto já nasceram públicos.

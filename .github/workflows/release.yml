@@ -3,7 +3,7 @@
 # Publishing one is pushing a tag vX.Y.Z on a commit of main whose CHANGELOG.md has the section "## X.Y.Z". The release is
 # made last, when every test passed and every image is up, so a version that shows as published can always be installed.
 #
-# On a pull request that touches this, the images are built and thrown away.
+# On a pull request that touches this, the images are built and thrown away, and the installer puts up the last published version.
 name: Release
 
 on:
@@ -13,6 +13,10 @@ on:
     paths:
       - .github/workflows/release.yml
       - scripts/release-notes.sh
+      - scripts/install.sh
+      - scripts/install-check.sh
+      - scripts/update-check.sh
+      - scripts/stamp-installer.sh
       - CHANGELOG.md
       - "*/Dockerfile"
       - docker-compose.full.yml
@@ -148,6 +152,41 @@ jobs:
       - name: Publish
         run: |
           scripts/release-notes.sh "$VERSION" > notes.md
-          sha256sum docker-compose.full.yml codice-release.json > SHA256SUMS
+          scripts/stamp-installer.sh "$VERSION" docker-compose.full.yml > install.sh
+          sha256sum docker-compose.full.yml codice-release.json install.sh > SHA256SUMS
           gh release create "v$VERSION" --verify-tag --title "Códice $VERSION" --notes-file notes.md \
-            docker-compose.full.yml codice-release.json SHA256SUMS
+            docker-compose.full.yml codice-release.json install.sh SHA256SUMS
+
+  # On a tag, the installer that people will download, from the release itself. It runs after the release because it installs from it.
+  installer:
+    name: Installer
+    needs: publish
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.publish.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      IS_TAG: ${{ github.ref_type == 'tag' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck scripts/install.sh scripts/install-check.sh scripts/update-check.sh scripts/stamp-installer.sh
+      - name: The installer to try
+        run: |
+          mkdir try && cd try
+          if [ "$IS_TAG" = true ]; then
+            gh release download "$GITHUB_REF_NAME" -p install.sh -p docker-compose.full.yml -p codice-release.json -p SHA256SUMS
+            sha256sum -c SHA256SUMS
+          else
+            tag=$(gh release view --json tagName -q .tagName)
+            gh release download "$tag" -p docker-compose.full.yml
+            ../scripts/stamp-installer.sh "${tag#v}" docker-compose.full.yml > install.sh
+          fi
+      - run: scripts/install-check.sh try/install.sh
+      - name: One version back, installed and updated by the panel
+        run: |
+          gh release list --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' | sort -V > tags
+          to=$(tail -1 tags) from=$(tail -2 tags | head -1)
+          test "$from" != "$to"
+          gh release download "$from" -p docker-compose.full.yml -O before.yml
+          scripts/stamp-installer.sh "${from#v}" before.yml > before.sh
+          scripts/update-check.sh before.sh "${to#v}"

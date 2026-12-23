@@ -6,6 +6,10 @@ O que muda para quem usa e para quem mantém uma instância, por versão. Cada v
 
 ## Não lançado
 
+### Novo
+
+- **Instalador:** um script põe o Códice no ar numa máquina com Docker, sem editar arquivo nenhum. Ele pergunta a pasta, a porta, quem pode abrir o site e se você quer instalar as versões novas pelo painel; gera as senhas; e baixa e liga tudo. Não mexe numa instalação que já existe. Vem junto de cada versão: veja o [README](README.md).
+
 ## 1.0.1 (23/12/2026)
 
 Corrige a atualização pelo painel em dois tipos de instalação. Nada muda no acervo, no banco nem no `docker-compose.full.yml`.
