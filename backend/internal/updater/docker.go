@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -60,6 +61,7 @@ type container struct {
 	}
 	HostConfig struct {
 		PortBindings map[string][]struct{ HostPort string }
+		SecurityOpt  []string
 	}
 	Mounts []struct {
 		Type, Name, Source, Destination string
@@ -138,12 +140,17 @@ func (in Install) folders() []string {
 type project struct {
 	Install
 	d Docker
+	// profiles are the ones in use. Given on the command line they take the place of COMPOSE_PROFILES, so these are all of them.
+	profiles []string
 }
 
 func (p project) compose(ctx context.Context, files []string, args ...string) (string, error) {
 	all := []string{"compose", "-p", p.Project, "--project-directory", p.Dir, "--env-file", p.EnvFile}
 	for _, f := range files {
 		all = append(all, "-f", f)
+	}
+	for _, name := range p.profiles {
+		all = append(all, "--profile", name)
 	}
 	return p.d.Run(ctx, append(all, args...)...)
 }
@@ -174,6 +181,7 @@ func (p project) container(ctx context.Context, service string) (container, erro
 type config struct {
 	Services map[string]struct {
 		Image       string             `json:"image"`
+		Profiles    []string           `json:"profiles"`
 		Environment map[string]*string `json:"environment"`
 		Ports       []struct {
 			Target    int    `json:"target"`
@@ -190,6 +198,39 @@ func (p project) config(ctx context.Context, files []string) (config, error) {
 		return c, err
 	}
 	return c, json.Unmarshal([]byte(out), &c)
+}
+
+// profilesInUse are the profiles of the environment file and the ones of what is running: a profile given on the command line
+// (`--profile comic-ocr`) is written nowhere, and without it Compose would not know of the service.
+func (p project) profilesInUse(ctx context.Context, running []container) ([]string, error) {
+	p.profiles = nil
+	base, err := p.config(ctx, p.Files)
+	if err != nil {
+		return nil, err
+	}
+	out, err := p.compose(ctx, p.Files, "config", "--profiles")
+	if err != nil {
+		return nil, err
+	}
+	var in []string
+	for _, name := range strings.Fields(out) {
+		one := p
+		one.profiles = []string{name}
+		c, err := one.config(ctx, p.Files)
+		if err != nil {
+			continue // one that is not in use may lack a file it needs, as the one of LDAP does
+		}
+		for service, s := range c.Services {
+			_, on := base.Services[service]
+			on = on || slices.ContainsFunc(running, func(r container) bool { return r.service() == service })
+			if on && slices.Contains(s.Profiles, name) {
+				in = append(in, name)
+				break
+			}
+		}
+	}
+	slices.Sort(in)
+	return in, nil
 }
 
 var (
@@ -211,7 +252,11 @@ func ours(image string) (name, tag string, ok bool) {
 func differs(running []container, c config) string {
 	for _, r := range running {
 		want, ok := c.Services[r.service()]
-		if _, _, mine := ours(r.Config.Image); !ok || !mine {
+		if !ok {
+			// It could not be started again after being stopped.
+			return fmt.Sprintf("%s: it is running, and the files do not have it", r.service())
+		}
+		if _, _, mine := ours(r.Config.Image); !mine {
 			continue
 		}
 		if want.Image != r.Config.Image {
