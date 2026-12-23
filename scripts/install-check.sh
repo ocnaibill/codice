@@ -11,6 +11,8 @@ dir="$work/Codice Teste"
 port=18099
 ok() { echo "ok: $*"; }
 fail() { echo "FAILED: $*" >&2; exit 1; }
+# One more turn of a wait, up to so many.
+again() { i=$((i + 1)); [ "$i" -lt "$1" ] || fail "$2"; }
 end() {
   rc=$?
   [ ! -f "$dir/.env" ] || (cd "$dir" && { [ "$rc" = 0 ] || docker compose ps -a; docker compose down -v >/dev/null 2>&1; }) || true
@@ -33,7 +35,8 @@ refused 'de 1 a 65535' --defaults --dir "$dir" --port 70000
 python3 -m http.server --bind 127.0.0.1 $port >/dev/null 2>&1 & blocker=$!
 sleep 2
 refused 'já está em uso' --defaults --dir "$dir" --port $port
-kill $blocker && wait $blocker 2>/dev/null || true
+kill $blocker
+wait $blocker 2>/dev/null || true
 blocker=""
 [ ! -e "$dir" ] || fail "a refusal left a folder"
 sed 's/^COMPOSE_SHA256=.*/COMPOSE_SHA256="0"/' "$script" >"$work/wrong.sh"
@@ -64,7 +67,7 @@ docker compose port frontend 8080 | grep -q "^127.0.0.1:$port$" || fail "it list
 docker compose ps --services --status running | grep -q '^updater$' || fail "the updater does not run"
 i=0
 until docker compose exec -T backend cat /updates/alive.json >/dev/null 2>&1; do
-  i=$((i + 1)) && [ $i -lt 30 ] || fail "the updater gives no sign"
+  again 30 "the updater gives no sign"
   sleep 2
 done
 ok "the updater is on"

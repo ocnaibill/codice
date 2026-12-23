@@ -175,7 +175,7 @@ main() {
     esac
     shift
   done
-  [ -n "$VERSION" ] && [ -n "$COMPOSE_SHA256" ] || die "esta cópia veio do código e não sabe que versão instalar.
+  [ -n "$VERSION$COMPOSE_SHA256" ] || die "esta cópia veio do código e não sabe que versão instalar.
 Pegue a publicada: $REPO/releases/latest/download/install.sh"
   if [ "$ASK" = yes ] && ! (: </dev/tty) 2>/dev/null; then
     die "não há um terminal para as perguntas. Use --defaults (veja --help)."

@@ -15,6 +15,8 @@ password=only-for-this-check-1
 token=""
 empty="{}"
 fail() { echo "FAILED: $*" >&2; exit 1; }
+# One more turn of a wait, up to so many.
+again() { i=$((i + 1)); [ "$i" -lt "$1" ] || fail "$2"; }
 status() { docker compose exec -T updater cat /updates/status.json 2>/dev/null || true; }
 end() {
   rc=$?
@@ -40,7 +42,7 @@ token=$(curl -fsS "$site/auth/setup" -H 'Content-Type: application/json' \
 # GitHub answers a machine without an account only so many times an hour, and the ones of CI share addresses.
 i=0
 until [ "$(api POST /admin/updates/check | jq -r '.ready and (.checkFailed | not)')" = true ]; do
-  i=$((i + 1)) && [ $i -lt 20 ] || fail "it does not get ready to update"
+  again 20 "it does not get ready to update"
   sleep 6
 done
 secrets=$(grep -E '^(POSTGRES|REDIS|JWT|CODICE_SECRET)' .env | sha256sum)
@@ -49,12 +51,12 @@ api POST /admin/updates/run "{\"version\":\"$to\",\"password\":\"$password\"}" >
 i=0
 while :; do
   case "$(status | jq -r .state 2>/dev/null)" in succeeded) break ;; failed | rolled_back | stuck) fail "the update did not go through" ;; esac
-  i=$((i + 1)) && [ $i -lt 120 ] || fail "the update did not end"
+  again 120 "the update did not end"
   sleep 5
 done
 i=0
 until [ "$(version)" = "$to" ]; do
-  i=$((i + 1)) && [ $i -lt 30 ] || fail "the site does not answer as $to"
+  again 30 "the site does not answer as $to"
   sleep 2
 done
 [ "$(api GET /auth/me | jq -r .username)" = owner ] || fail "the owner had to sign in again"
