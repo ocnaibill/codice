@@ -6,9 +6,19 @@ O que muda para quem usa e para quem mantém uma instância, por versão. Cada v
 
 ## Não lançado
 
+## 1.1.0 (23/12/2026)
+
+Instalar o Códice ficou mais fácil. Para quem já tem uma instância, nada muda no uso, no acervo, no banco nem no `docker-compose.full.yml`.
+
 ### Novo
 
-- **Instalador:** um script põe o Códice no ar numa máquina com Docker, sem editar arquivo nenhum. Ele pergunta a pasta, a porta, quem pode abrir o site e se você quer instalar as versões novas pelo painel; gera as senhas; e baixa e liga tudo. Não mexe numa instalação que já existe. Vem junto de cada versão: veja o [README](README.md).
+- **Instalador:** um script põe o Códice no ar numa máquina com Docker, sem editar arquivo nenhum. Ele pergunta a pasta, a porta, quem pode abrir o site e se você quer instalar as versões novas pelo painel; gera as senhas; e baixa e liga tudo. Não mexe numa instalação que já existe. É o `install.sh`, nos arquivos desta versão, para processadores x86-64 (amd64). O passo a passo está no [README](https://github.com/ocnaibill/codice#readme).
+
+### Para quem já tem uma instância
+
+Atualize pelo painel, em *Administração → Sistema*, se o serviço de atualização estiver ligado. Se não estiver, a mesma tela mostra o comando para rodar no servidor. O instalador é só para instalações novas.
+
+Se a sua ainda está na 1.0.0, num contêiner LXC ou com serviços ligados por `--profile`, faça esta atualização no servidor: as novidades da 1.0.1 explicam.
 
 ## 1.0.1 (23/12/2026)
 
