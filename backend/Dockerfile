@@ -4,7 +4,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-# CODICE_VERSION: the commit this image is built from, shown on the "Sobre" screen.
+# CODICE_VERSION: the number of the version, or the commit this image is built from, shown on the "Sobre" screen.
 ARG CODICE_VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X github.com/ocnaibill/codice/backend/internal/version.Version=${CODICE_VERSION}" -o /out/codice-api ./cmd/api \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/codice-admin ./cmd/codice-admin

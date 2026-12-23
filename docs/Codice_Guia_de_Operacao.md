@@ -39,6 +39,8 @@ CODICE_VERSION=$(git rev-parse --short HEAD) dc up -d --build
 dc ps                                         # tudo healthy?
 ```
 
+**Com uma versão publicada** (as imagens vêm prontas, sem compilar no servidor): faça o backup, ponha o número em `CODICE_VERSION` no `.env` e rode `dc pull && dc up -d`. As imagens são para `linux/amd64`; em outra arquitetura, construa a partir do código, como acima. As novidades de cada versão estão no [CHANGELOG](../CHANGELOG.md) e na página de releases do GitHub.
+
 - As **migrações do banco rodam sozinhas** quando a API sobe. Elas são feitas para ir **para frente**: a imagem de produção não traz um comando para desfazê-las.
 - **Voltar atrás** é, portanto, **restaurar o backup feito antes de atualizar** com o código da versão anterior (`git checkout` da versão antiga, `dc up -d --build`, restaurar; ver a seção 4). O `restore` recusa um pacote de um Códice **mais novo** que o código em uso: é por isso que a ordem importa.
 - Anote a versão em uso antes (a tela "Sobre", ou `git rev-parse --short HEAD`); ela é o que você precisa para voltar.
@@ -202,3 +204,11 @@ Dito com franqueza, para ninguém achar que existe:
 - **O tempo de restauração com o acervo real do mantenedor ainda não foi medido** (as medidas do README são sintéticas); faça o ensaio da seção 1 com o **seu** acervo.
 - **Não há guia de capacidade fechado** (quantas obras e quantas pessoas cabem em que máquina). Há uma primeira medição com 10.000 obras em [`Codice_Teste_de_Escala_2026-10-04.md`](Codice_Teste_de_Escala_2026-10-04.md): a lista, a busca e o OPDS respondem em menos de 0,6 s, e trazer o acervo leva ~3 obras por segundo; **o índice de busca ocupa muito mais disco que o texto** (6,5 vezes, com texto sintético: o número real depende dos seus livros), então **reserve espaço no banco** (`codice_pgdata`) para isso.
 - **Atualizar sem parada** e **alta disponibilidade** não existem: é uma instância, em uma máquina.
+
+## 12. Publicar uma versão (quem mantém o projeto)
+
+1. No `CHANGELOG.md`, troque "Não lançado" por `## X.Y.Z (dd/mm/aaaa)`, revise o texto (é o que as pessoas leem) e deixe uma seção "Não lançado" vazia acima. Leve à `main` por um PR.
+2. Crie a etiqueta no commit da `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. O GitHub roda todos os testes, publica as seis imagens no `ghcr.io` e, **só se tudo passar**, cria o release com as novidades. Uma etiqueta fora da `main` ou sem seção no `CHANGELOG.md` é recusada.
+
+**Só na primeira vez:** o GitHub cria os pacotes como privados. Em *Packages*, torne públicos os seis `codice-*`; até lá ninguém de fora consegue baixá-los.

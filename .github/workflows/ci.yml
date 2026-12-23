@@ -6,12 +6,15 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A version runs all of this before it is published (release.yml).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The workflow that called it, or this one: the tests of a version are not cancelled by another run.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
