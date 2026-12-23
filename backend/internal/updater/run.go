@@ -60,6 +60,7 @@ type journal struct {
 	Database string   `json:"database"`
 	DBUser   string   `json:"dbUser"`
 	Attempts int      `json:"attempts"`
+	Profiles []string `json:"profiles"` // of Compose, in use when it started
 }
 
 // Runner does one update.
@@ -84,7 +85,7 @@ type Runner struct {
 }
 
 func (r *Runner) init() {
-	r.p = project{r.Install, r.Docker}
+	r.p = project{Install: r.Install, d: r.Docker}
 	if r.Main == "" {
 		r.Main = updates.ComposeAsset
 	}
@@ -222,6 +223,7 @@ func (r *Runner) Recover(ctx context.Context) {
 		r.end(updates.Stuck, fail("rollback", "what the interrupted update had done cannot be read: %v", err))
 		return
 	}
+	r.p.profiles = r.j.Profiles
 	r.j.Attempts++
 	if err := r.note(); err != nil || r.j.Attempts > maxAttempts {
 		r.end(updates.Stuck, fail("rollback", "interrupted %d times (%v)", r.j.Attempts, err))
@@ -282,6 +284,10 @@ func (r *Runner) forward(ctx context.Context) error {
 	if !target.Newer(current) {
 		return fail("version", "%s is not newer than %s", target, current)
 	}
+	if r.j.Profiles, err = r.p.profilesInUse(ctx, running); err != nil {
+		return fail("config", "%v", err)
+	}
+	r.p.profiles = r.j.Profiles
 	old, err := r.p.config(ctx, r.Install.Files)
 	if err != nil {
 		return fail("config", "%v", err)

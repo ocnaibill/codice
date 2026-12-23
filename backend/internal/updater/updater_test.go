@@ -32,7 +32,12 @@ type fake struct {
 	env       string
 	log       []string
 	copied    bool
+	envProfs  string // COMPOSE_PROFILES of the environment file
+	writing   bool   // the reader of scans was up while the database was copied
 }
+
+// profiled are the services that belong to a profile, which here has the name of the service.
+var profiled = map[string]string{"updater": "", "comic-ocr": "", "ldap": ""}
 
 type off struct{}
 
@@ -50,9 +55,10 @@ func (f *fake) version() string {
 func (f *fake) images(files []string) map[string]string {
 	v, out := f.version(), map[string]string{"postgres": "postgres:15-alpine", "redis": "redis:7-alpine"}
 	raw, _ := os.ReadFile(files[0])
-	for _, s := range []string{"backend", "frontend", "worker", "updater"} {
+	for _, s := range []string{"backend", "frontend", "worker", "updater", "comic-ocr"} {
 		out[s] = "reg/codice-" + s + ":" + v
 	}
+	out["ldap"] = "goauthentik/ldap:1"
 	if strings.Contains(string(raw), "extra") {
 		out["extra"] = "alpine:3"
 	}
@@ -148,6 +154,7 @@ func (f *fake) sql(q string) (string, error) {
 	case strings.HasPrefix(q, "CREATE DATABASE"):
 		f.databases[name("CREATE DATABASE")] = f.databases[name("TEMPLATE")]
 		f.copied = true
+		_, f.writing = f.running["comic-ocr"]
 	case strings.HasPrefix(q, "DROP DATABASE"):
 		delete(f.databases, name("IF EXISTS"))
 	case strings.HasPrefix(q, "ALTER DATABASE"):
@@ -164,15 +171,34 @@ func (f *fake) sql(q string) (string, error) {
 
 func (f *fake) compose(args []string) (string, error) {
 	var files []string
+	profiles := strings.Split(f.envProfs, ",")
+	given := false
 	for len(args) > 1 && strings.HasPrefix(args[0], "-") {
 		if args[0] == "-f" {
 			files = append(files, args[1])
 		}
+		if args[0] == "--profile" {
+			if !given {
+				profiles, given = nil, true
+			}
+			profiles = append(profiles, args[1])
+		}
 		args = args[2:]
 	}
 	images := f.images(files)
+	for s := range profiled {
+		if !slices.Contains(profiles, s) {
+			delete(images, s)
+		}
+	}
 	switch args[0] {
 	case "config":
+		if args[1] == "--profiles" {
+			return "comic-ocr\nldap\nupdater\n", nil
+		}
+		if _, up := f.running["ldap"]; slices.Contains(profiles, "ldap") && !up {
+			return "", errors.New("env file ldap/outpost.env not found")
+		}
 		out := map[string]any{}
 		for s, image := range images {
 			env := map[string]any{"A": "x"}
@@ -180,6 +206,9 @@ func (f *fake) compose(args []string) (string, error) {
 				env = map[string]any{"POSTGRES_DB": "codice_db", "POSTGRES_USER": "u"}
 			}
 			out[s] = map[string]any{"image": image, "environment": env}
+			if _, ok := profiled[s]; ok {
+				out[s] = map[string]any{"image": image, "environment": env, "profiles": []string{s}}
+			}
 		}
 		raw, _ := json.Marshal(map[string]any{"services": out})
 		return string(raw), nil
@@ -191,6 +220,9 @@ func (f *fake) compose(args []string) (string, error) {
 		}
 	case "up":
 		for _, s := range args[4:] {
+			if images[s] == "" {
+				return "", errors.New("no such service: " + s)
+			}
 			f.running[s] = images[s]
 			delete(f.stopped, s)
 		}
@@ -238,7 +270,7 @@ func newWorld(t *testing.T) *world {
 			return
 		}
 		images := map[string]string{}
-		for _, s := range []string{"backend", "frontend", "worker", "updater"} {
+		for _, s := range []string{"backend", "frontend", "worker", "updater", "comic-ocr"} {
 			images[s] = "pub/codice-" + s + w.digest
 		}
 		json.NewEncoder(rw).Encode(map[string]any{"version": v, "images": images})
@@ -319,6 +351,38 @@ func TestUpdate_GoesToTheNewVersion(t *testing.T) {
 	}
 }
 
+// Services turned on with --profile on the command line, or by COMPOSE_PROFILES, are part of the instance; the others stay out.
+func TestUpdate_ServicesOfAProfileAreCounted(t *testing.T) {
+	for _, broken := range []string{"", "1.1.0"} {
+		w := newWorld(t)
+		w.broken, w.envProfs = broken, "updater"
+		w.running["updater"] = "reg/codice-updater:1.0.0"
+		w.running["comic-ocr"] = "reg/codice-comic-ocr:1.0.0" // --profile comic-ocr, written nowhere
+		w.r.Update(context.Background(), "id1", "1.1.0")
+		want, state := "1.1.0", updates.Succeeded
+		if broken != "" {
+			want, state = "1.0.0", updates.RolledBack
+		}
+		if st := w.r.Exchange.Status(); st.State != state {
+			t.Fatalf("%+v", st)
+		}
+		for _, s := range []string{"comic-ocr", "updater"} {
+			if w.running[s] != "reg/codice-"+s+":"+want {
+				t.Errorf("%s runs %q, want %s", s, w.running[s], want)
+			}
+		}
+		if w.writing {
+			t.Error("the reader of scans was up while the database was copied")
+		}
+		if w.first("pull --quiet pub/codice-comic-ocr@sha256:abc") < 0 {
+			t.Error("the image of the profile was not the published one")
+		}
+		if _, there := w.running["ldap"]; there {
+			t.Error("started a profile nobody uses")
+		}
+	}
+}
+
 func TestUpdate_ComesBackWhenTheNewVersionDoesNotWork(t *testing.T) {
 	w := newWorld(t)
 	w.broken = "1.1.0"
@@ -339,6 +403,7 @@ func TestUpdate_RefusesBeforeTouchingAnything(t *testing.T) {
 		"another PostgreSQL":   {"postgres", "1.1.0", func(w *world) { w.compose["1.1.0"] = "pg16" }},
 		"no space":             {"space", "1.1.0", func(w *world) { w.free = 1000 }},
 		"given on the command": {"config_differs", "1.1.0", func(w *world) { w.env = "other-secret" }},
+		"not in the files":     {"config_differs", "1.1.0", func(w *world) { w.running["old-one"] = "x:1" }},
 		"the site is down":     {"not_healthy", "1.1.0", func(w *world) { delete(w.running, "frontend") }},
 		"no network": {"download", "1.1.0", func(w *world) {
 			w.fail = func(cmd string) error {
@@ -531,6 +596,23 @@ func TestInstallOf(t *testing.T) {
 	c.Config.Labels = map[string]string{}
 	if _, err := installOf(c); err == nil {
 		t.Error("a container that is not of Compose was accepted")
+	}
+}
+
+func TestServer_TheRunnerIsAllowedWhatTheServiceIs(t *testing.T) {
+	in := Install{Project: "p", Dir: "/srv/codice", EnvFile: "/srv/codice/.env", Files: []string{"/srv/codice/a.yml"}}
+	for want, opts := range map[string][]string{
+		"--security-opt no-new-privileges:true":                                    nil,
+		"--security-opt no-new-privileges:true --security-opt apparmor=unconfined": {"no-new-privileges:true", "apparmor=unconfined"},
+		"--security-opt no-new-privileges:true --security-opt label=disable":       {"label=disable"},
+	} {
+		me := mustOne(t, &recorder{})
+		me.HostConfig.SecurityOpt = opts
+		cmd, err := Server{Exchange: updates.Exchange{Dir: "/updates"}, State: "/state"}.runner(me, in, "run")
+		got := strings.Join(cmd, " ")
+		if err != nil || !strings.Contains(got, want) || strings.Count(got, "--security-opt") != strings.Count(want, "--security-opt") {
+			t.Errorf("%v: %s %v", opts, got, err)
+		}
 	}
 }
 

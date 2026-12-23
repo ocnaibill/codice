@@ -6,6 +6,20 @@ O que muda para quem usa e para quem mantém uma instância, por versão. Cada v
 
 ## Não lançado
 
+## 1.0.1 (23/12/2026)
+
+Corrige a atualização pelo painel em dois tipos de instalação. Nada muda no acervo, no banco nem no `docker-compose.full.yml`.
+
+### Corrigido
+
+- **Códice dentro de um contêiner LXC (Proxmox):** a atualização pelo painel não começava quando os serviços precisam de `apparmor=unconfined`. Quem faz a troca agora recebe as mesmas permissões do serviço `updater`.
+- **Serviços ligados com `--profile` na linha de comando** (como o `comic-ocr`) ficavam de fora da atualização, que podia falhar ou parar no meio. Agora eles são parados, trocados e religados como os outros.
+- Se algo rodando não estiver mais nos arquivos de configuração, a atualização é recusada antes de mexer em qualquer coisa.
+
+### Para quem está num desses dois casos
+
+Quem atualiza é o serviço da versão antiga, por isso **esta** atualização é feita no servidor: escreva `CODICE_VERSION=1.0.1` no `.env` e rode `pull` e `up -d`, com os mesmos arquivos e perfis de sempre. Dali em diante, o painel serve. Nos outros casos, o botão já funciona.
+
 ## 1.0.0 (23/12/2026)
 
 A primeira versão numerada do Códice, com imagens prontas: não é mais preciso compilar no servidor. Até aqui, a versão era o commit de onde a instância foi construída.

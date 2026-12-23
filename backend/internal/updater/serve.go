@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,8 +43,16 @@ func (s Server) runner(me container, in Install, args ...string) ([]string, erro
 		}
 	}
 	cmd := []string{"run", "-d", "--name", "codice-atualizacao-" + in.Project, "--label", runnerLabel + "=" + in.Project,
-		"--security-opt", "no-new-privileges:true", "--log-opt", "max-size=5m",
+		"--log-opt", "max-size=5m",
 		"-v", from[socketPath] + ":" + socketPath, "-v", from[s.Exchange.Dir] + ":" + s.Exchange.Dir, "-v", from[s.State] + ":" + s.State, "-w", in.Dir}
+	// What this one was allowed to run with, the other needs too: inside an LXC, say, no container starts without apparmor=unconfined.
+	opts := me.HostConfig.SecurityOpt
+	if !slices.ContainsFunc(opts, func(o string) bool { return strings.HasPrefix(o, "no-new-privileges") }) {
+		opts = append([]string{"no-new-privileges:true"}, opts...)
+	}
+	for _, o := range opts {
+		cmd = append(cmd, "--security-opt", o)
+	}
 	for _, dir := range in.folders() {
 		cmd = append(cmd, "-v", dir+":"+dir)
 	}

@@ -50,6 +50,17 @@ O painel avisa quando sai uma versão nova e mostra as novidades. Para **instala
 
 **Saiba o que está ligando.** O serviço `updater` recebe o socket do Docker, que vale tanto quanto ser root nesta máquina. Por isso ele vem desligado, é o único serviço que o tem, não abre porta nem fica na rede dos outros (só o contêiner que nasce para uma atualização, e some do caminho depois dela, acessa a internet), e só aceita da API o número de uma versão: ele mesmo confere se ela está publicada e é mais nova, e baixa as imagens pela impressão digital (digest) do release. Quem prefere não ligar continua atualizando pelo comando acima.
 
+**Num contêiner LXC (Proxmox)** em que os serviços só sobem com `apparmor=unconfined`, dê o mesmo ao `updater`, no seu arquivo de ajustes; o contêiner que faz a troca herda dele. Precisa da 1.0.1 ou mais nova:
+
+```yaml
+services:
+  updater:
+    security_opt:
+      - apparmor=unconfined
+```
+
+Os perfis podem estar em `COMPOSE_PROFILES` ou na linha de comando (`--profile`): ele conta o que está rodando.
+
 **O que acontece:** com o Códice no ar, ele confere a instalação e baixa tudo. Depois para os serviços que gravam no banco, faz e verifica um backup, copia o banco, troca os serviços e espera a versão nova ficar saudável. São alguns minutos fora do ar; num banco grande, a cópia e as migrações levam mais. **Se a versão nova não ficar saudável, ele volta sozinho** às imagens, aos arquivos e ao banco de antes, e ninguém precisa entrar de novo. Se o servidor cair no meio, ele retoma quando voltar. O pacote do backup fica na pasta de backups (sem `CODICE_BACKUP_PASSPHRASE_FILE`, ele **não** é criptografado).
 
 **Atualizar sozinho de madrugada** é uma opção do painel, desligada por padrão. Uma versão que muda o primeiro número (de 1 para 2) sempre espera pelo dono.
@@ -58,6 +69,7 @@ O painel avisa quando sai uma versão nova e mostra as novidades. Para **instala
 |---|---|
 | o `docker-compose.full.yml` foi alterado à mão | pegue o arquivo da versão nova na página do release, refaça nele o seu ajuste, e atualize pelo comando. Para não acontecer de novo, ponha os ajustes num arquivo à parte (`-f docker-compose.full.yml -f meu-ajuste.yml`) |
 | o que está rodando não é o que os arquivos dizem | algo foi passado pela linha de comando, ou o `.env` mudou depois do último `up`. Rode `dc up -d`, confira, tente de novo |
+| está rodando, e os arquivos não têm | um serviço que saiu do compose continua no ar. Se não precisa mais dele, remova o contêiner |
 | falta espaço | a cópia precisa de umas duas vezes o tamanho do banco, mais 512 MB, no disco do Docker |
 | a versão nova usa outro PostgreSQL | é feito à mão; as novidades da versão dizem como |
 | parou no meio e não conseguiu voltar | `docker logs codice-atualizacao-NOME-DO-PROJETO` diz em que passo. O banco de antes está no pacote do backup e, se a volta parou no banco, também na cópia `codice_db_antes_da_atualizacao`. Restaure pela seção 4 |
