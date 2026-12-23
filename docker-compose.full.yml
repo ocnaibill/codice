@@ -3,6 +3,10 @@
 #   cp .env.example .env      # then fill in the three required secrets below
 #   docker compose -f docker-compose.full.yml up -d --build
 #
+# That builds the images here, from this copy of the source. To run a published version instead, without
+# building, set CODICE_VERSION in .env to its number (1.0.0, see the releases on GitHub) and:
+#   docker compose -f docker-compose.full.yml pull && docker compose -f docker-compose.full.yml up -d
+#
 # Then open http://localhost:8080 (the port is CODICE_PORT). The first visit creates the
 # owner. Nothing is published to the network unless you say so: see CODICE_BIND.
 #
@@ -48,10 +52,12 @@ services:
 
   # 3. Go API. Applies the database migrations when it starts.
   backend:
+    image: ${CODICE_IMAGES:-ghcr.io/ocnaibill}/codice-backend:${CODICE_VERSION:-dev}
     build:
       context: ./backend
       args:
-        # The commit this image is built from, shown on the "Sobre" screen (git rev-parse --short HEAD).
+        # What this image is, shown on the "Sobre" screen: the number of the version, or the commit when it is built
+        # from a copy between versions (git rev-parse --short HEAD).
         CODICE_VERSION: ${CODICE_VERSION:-dev}
     environment:
       APP_ENV: ${APP_ENV:-production}
@@ -144,6 +150,7 @@ services:
 
   # 4. Worker: reads new files, extracts metadata and covers.
   worker:
+    image: ${CODICE_IMAGES:-ghcr.io/ocnaibill}/codice-worker:${CODICE_VERSION:-dev}
     build:
       context: ./worker
       target: runtime
@@ -181,6 +188,7 @@ services:
   # Optional local semantic matching (#31). This separate worker starts idle; the owner enables it
   # in the app, chooses a model, and only then downloads it. Reading and ingestion never wait for it.
   embeddings:
+    image: ${CODICE_IMAGES:-ghcr.io/ocnaibill}/codice-embeddings:${CODICE_VERSION:-dev}
     build:
       context: ./worker
       target: embeddings
@@ -216,6 +224,7 @@ services:
   # in the background and with one CPU thread (OCR_THREADS). What it reads is kept for everyone. A library that
   # keeps its files in a folder of its own (referenced) needs that folder mounted here as in the worker.
   ocr:
+    image: ${CODICE_IMAGES:-ghcr.io/ocnaibill}/codice-ocr:${CODICE_VERSION:-dev}
     build:
       context: ./worker
       target: ocr
@@ -251,6 +260,7 @@ services:
   # and only then are the pages read, once each, in the background. What it reads is kept for everyone.
   comic-ocr:
     profiles: ["comic-ocr"]
+    image: ${CODICE_IMAGES:-ghcr.io/ocnaibill}/codice-comic-ocr:${CODICE_VERSION:-dev}
     build:
       context: ./worker
       target: comic-ocr
@@ -279,6 +289,7 @@ services:
 
   # 5. Web app: static files plus a reverse proxy to the API. The only entry point.
   frontend:
+    image: ${CODICE_IMAGES:-ghcr.io/ocnaibill}/codice-frontend:${CODICE_VERSION:-dev}
     build:
       context: ./frontend
     # Loopback by default. To reach it from other devices on your network, set

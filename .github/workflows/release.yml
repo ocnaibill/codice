@@ -1,0 +1,152 @@
+# A numbered version: tests, images and the release with its notes.
+#
+# Publishing one is pushing a tag vX.Y.Z on a commit of main whose CHANGELOG.md has the section "## X.Y.Z". The release is
+# made last, when every test passed and every image is up, so a version that shows as published can always be installed.
+#
+# On a pull request that touches this, the images are built and thrown away.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release-notes.sh
+      - CHANGELOG.md
+      - "*/Dockerfile"
+      - docker-compose.full.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Version and notes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The tag is a version, on main, with notes
+        id: version
+        env:
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+        run: |
+          if [ "$IS_TAG" = true ]; then
+            version="${GITHUB_REF_NAME#v}"
+            scripts/release-notes.sh "$version" > /dev/null
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::the tag is not on main"; exit 1; }
+          else
+            version="pr-${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: The script that reads the notes
+        run: |
+          printf '# x\n\n## Next\n\n- no\n\n## 1.2.0 (01/01/2027)\n\n### New\n\n- yes\n\n## 1.1.0\n' > /tmp/changelog
+          test "$(scripts/release-notes.sh 1.2.0 /tmp/changelog)" = "$(printf '### New\n\n- yes')"
+          for bad in 1.1.0 1.3.0 1.2 v1.2.0 01.2.0 ''; do
+            if scripts/release-notes.sh "$bad" /tmp/changelog; then echo "::error::accepted '$bad'"; exit 1; fi
+          done
+
+  test:
+    name: Tests
+    if: github.ref_type == 'tag'
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    name: Image ${{ matrix.name }}
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: backend, context: backend, target: "" }
+          - { name: frontend, context: frontend, target: "" }
+          - { name: worker, context: worker, target: runtime }
+          - { name: embeddings, context: worker, target: embeddings }
+          - { name: ocr, context: worker, target: ocr }
+          - { name: comic-ocr, context: worker, target: comic-ocr }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: github.ref_type == 'tag'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        id: build
+        with:
+          context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: ${{ github.ref_type == 'tag' }}
+          tags: ghcr.io/${{ github.repository_owner }}/codice-${{ matrix.name }}:${{ needs.prepare.outputs.version }}
+          build-args: CODICE_VERSION=${{ needs.prepare.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0
+      - name: Keep the digest
+        if: github.ref_type == 'tag'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          NAME: ${{ matrix.name }}
+        run: mkdir digests && printf '%s' "$DIGEST" > "digests/$NAME"
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: digest-${{ matrix.name }}
+          path: digests/
+
+  publish:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [prepare, test, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: What the version is made of
+        run: |
+          # The schema is the number of the last migration: a backup from a newer schema does not restore on an older version.
+          schema=$(find backend/internal/database/migrations -name '*.sql' -printf '%f\n' | sed -n 's/^0*\([0-9][0-9]*\)_.*\.sql$/\1/p' | sort -n | tail -1)
+          images=$(for f in digests/*; do
+            name=$(basename "$f")
+            jq -n --arg n "$name" --arg i "ghcr.io/${GITHUB_REPOSITORY_OWNER}/codice-$name@$(cat "$f")" '{($n): $i}'
+          done | jq -s add)
+          jq -n --arg v "$VERSION" --arg c "$GITHUB_SHA" --argjson s "$schema" --argjson i "$images" \
+            '{version: $v, commit: $c, schemaVersion: $s, images: $i}' | tee codice-release.json
+          test "$(jq '.images | length' codice-release.json)" = 6
+      - name: Publish
+        run: |
+          scripts/release-notes.sh "$VERSION" > notes.md
+          sha256sum docker-compose.full.yml codice-release.json > SHA256SUMS
+          gh release create "v$VERSION" --verify-tag --title "Códice $VERSION" --notes-file notes.md \
+            docker-compose.full.yml codice-release.json SHA256SUMS
