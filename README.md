@@ -44,6 +44,8 @@ Edite o `.env` e troque **todos os valores de exemplo** por segredos seus, ao me
 docker compose -f docker-compose.full.yml up -d --build
 ```
 
+**Com uma versão publicada**, sem compilar (imagens para `linux/amd64`): use o `docker-compose.full.yml` que vem nos arquivos do [release](https://github.com/ocnaibill/codice/releases), escreva a versão no `.env` (`CODICE_VERSION=1.0.0`) e, no lugar do comando acima, rode `docker compose -f docker-compose.full.yml pull` e `docker compose -f docker-compose.full.yml up -d`. As novidades de cada versão estão no [CHANGELOG](CHANGELOG.md), e o [guia de operação](docs/Codice_Guia_de_Operacao.md) explica como atualizar pelo painel.
+
 Abra `http://localhost:8080`: na primeira visita você cria o **dono** da instância. As migrações do banco rodam sozinhas quando a API sobe, e os serviços esperam uns pelos outros (banco e Redis saudáveis, depois a API, depois o site e o worker).
 
 **Onde ficam os dados.** Em dois volumes do Docker: `codice_pgdata` (banco) e `codice_storage` (a biblioteca e as capas). Derrubar (`down`) não os apaga; `down -v` apaga. **O Códice não agenda backups: você agenda o comando abaixo.** Faça um backup **antes de atualizar**: depois de `git pull`, um `up -d --build` refaz as imagens e aplica as migrações novas.
