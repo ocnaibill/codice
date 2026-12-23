@@ -572,6 +572,28 @@ func TestBackupPanelRoutes_AreTheOwnersAlone(t *testing.T) {
 	}
 }
 
+// New versions (DEC-204): staff read the news, the owner alone looks for them, chooses and installs.
+func TestUpdatesRoutes_AreTheOwnersExceptForReading(t *testing.T) {
+	h := testRouter(t)
+	for _, rt := range []route{{"GET", "/admin/updates"}, {"POST", "/admin/updates/check"}, {"PUT", "/admin/updates/settings"}, {"POST", "/admin/updates/run"}} {
+		if rec := do(h, rt.method, rt.path, "", `{}`); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s without a session: %d, want 401", rt.method, rt.path, rec.Code)
+		}
+		refused := []string{"reader", "admin"}
+		if rt.method == "GET" {
+			refused = refused[:1]
+		}
+		for _, role := range refused {
+			if rec := do(h, rt.method, rt.path, tokenFor(t, role), `{}`); rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s as %s: %d, want 403", rt.method, rt.path, role, rec.Code)
+			}
+		}
+	}
+	if rec := do(h, "POST", "/admin/updates/run", tokenFor(t, "owner"), `{"version":"1.1.0"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("without the password: %d, want 400", rec.Code)
+	}
+}
+
 // "Sessões e dispositivos" is for whoever is signed in, whatever the role, and for no one who is not.
 func TestSessionsRoutes_NeedASessionButNoRole(t *testing.T) {
 	h := testRouter(t)

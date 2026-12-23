@@ -41,8 +41,33 @@ dc ps                                         # tudo healthy?
 
 **Com uma versão publicada** (as imagens vêm prontas, sem compilar no servidor): faça o backup, ponha o número em `CODICE_VERSION` no `.env` e rode `dc pull && dc up -d`. As imagens são para `linux/amd64`; em outra arquitetura, construa a partir do código, como acima. As novidades de cada versão estão no [CHANGELOG](../CHANGELOG.md) e na página de releases do GitHub.
 
+### Pelo botão, em *Administração → Sistema → Atualizações*
+
+O painel avisa quando sai uma versão nova e mostra as novidades. Para **instalar por ali**, com backup antes e volta automática, ligue o serviço de atualização. Ele precisa de uma instância que já rode uma **versão publicada** (não uma construída do código):
+
+1. No `.env`: `COMPOSE_PROFILES=updater` (com outros perfis, separe por vírgula: `ocr,updater`) e `CODICE_VERSION` com a versão em uso.
+2. `dc up -d`. Em menos de um minuto o botão **Atualizar…** aparece para o dono, que confirma com a senha.
+
+**Saiba o que está ligando.** O serviço `updater` recebe o socket do Docker, que vale tanto quanto ser root nesta máquina. Por isso ele vem desligado, é o único serviço que o tem, não abre porta nem fica na rede dos outros (só o contêiner que nasce para uma atualização, e some do caminho depois dela, acessa a internet), e só aceita da API o número de uma versão: ele mesmo confere se ela está publicada e é mais nova, e baixa as imagens pela impressão digital (digest) do release. Quem prefere não ligar continua atualizando pelo comando acima.
+
+**O que acontece:** com o Códice no ar, ele confere a instalação e baixa tudo. Depois para os serviços que gravam no banco, faz e verifica um backup, copia o banco, troca os serviços e espera a versão nova ficar saudável. São alguns minutos fora do ar; num banco grande, a cópia e as migrações levam mais. **Se a versão nova não ficar saudável, ele volta sozinho** às imagens, aos arquivos e ao banco de antes, e ninguém precisa entrar de novo. Se o servidor cair no meio, ele retoma quando voltar. O pacote do backup fica na pasta de backups (sem `CODICE_BACKUP_PASSPHRASE_FILE`, ele **não** é criptografado).
+
+**Atualizar sozinho de madrugada** é uma opção do painel, desligada por padrão. Uma versão que muda o primeiro número (de 1 para 2) sempre espera pelo dono.
+
+| O painel diz | O que fazer |
+|---|---|
+| o `docker-compose.full.yml` foi alterado à mão | pegue o arquivo da versão nova na página do release, refaça nele o seu ajuste, e atualize pelo comando. Para não acontecer de novo, ponha os ajustes num arquivo à parte (`-f docker-compose.full.yml -f meu-ajuste.yml`) |
+| o que está rodando não é o que os arquivos dizem | algo foi passado pela linha de comando, ou o `.env` mudou depois do último `up`. Rode `dc up -d`, confira, tente de novo |
+| falta espaço | a cópia precisa de umas duas vezes o tamanho do banco, mais 512 MB, no disco do Docker |
+| a versão nova usa outro PostgreSQL | é feito à mão; as novidades da versão dizem como |
+| parou no meio e não conseguiu voltar | `docker logs codice-atualizacao-NOME-DO-PROJETO` diz em que passo. O banco de antes está no pacote do backup e, se a volta parou no banco, também na cópia `codice_db_antes_da_atualizacao`. Restaure pela seção 4 |
+
+A consulta às versões é uma leitura da lista pública no GitHub, uma vez por dia, sem nada sobre a sua instância; o painel a desliga. Um fork aponta para as suas com `CODICE_UPDATE_URL`.
+
+### O que vale para qualquer forma
+
 - As **migrações do banco rodam sozinhas** quando a API sobe. Elas são feitas para ir **para frente**: a imagem de produção não traz um comando para desfazê-las.
-- **Voltar atrás** é, portanto, **restaurar o backup feito antes de atualizar** com o código da versão anterior (`git checkout` da versão antiga, `dc up -d --build`, restaurar; ver a seção 4). O `restore` recusa um pacote de um Códice **mais novo** que o código em uso: é por isso que a ordem importa.
+- **Voltar atrás depois**, por um problema que só apareceu com o uso, é, portanto, **restaurar o backup feito antes de atualizar** com o código da versão anterior (`git checkout` da versão antiga, `dc up -d --build`, restaurar; ver a seção 4). O `restore` recusa um pacote de um Códice **mais novo** que o código em uso: é por isso que a ordem importa.
 - Anote a versão em uso antes (a tela "Sobre", ou `git rev-parse --short HEAD`); ela é o que você precisa para voltar.
 - Atualizar em horário calmo: durante o `up -d --build` o site cai por alguns segundos.
 
@@ -203,12 +228,12 @@ Dito com franqueza, para ninguém achar que existe:
 - **Não há monitoramento embutido**: use `GET /healthz` com um monitor seu.
 - **O tempo de restauração com o acervo real do mantenedor ainda não foi medido** (as medidas do README são sintéticas); faça o ensaio da seção 1 com o **seu** acervo.
 - **Não há guia de capacidade fechado** (quantas obras e quantas pessoas cabem em que máquina). Há uma primeira medição com 10.000 obras em [`Codice_Teste_de_Escala_2026-10-04.md`](Codice_Teste_de_Escala_2026-10-04.md): a lista, a busca e o OPDS respondem em menos de 0,6 s, e trazer o acervo leva ~3 obras por segundo; **o índice de busca ocupa muito mais disco que o texto** (6,5 vezes, com texto sintético: o número real depende dos seus livros), então **reserve espaço no banco** (`codice_pgdata`) para isso.
-- **Atualizar sem parada** e **alta disponibilidade** não existem: é uma instância, em uma máquina.
+- **Atualizar sem parada** (a atualização pelo painel tira o Códice do ar por alguns minutos) e **alta disponibilidade** não existem: é uma instância, em uma máquina.
 
 ## 12. Publicar uma versão (quem mantém o projeto)
 
 1. No `CHANGELOG.md`, troque "Não lançado" por `## X.Y.Z (dd/mm/aaaa)`, revise o texto (é o que as pessoas leem) e deixe uma seção "Não lançado" vazia acima. Leve à `main` por um PR.
 2. Crie a etiqueta no commit da `main`: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. O GitHub roda todos os testes, publica as seis imagens no `ghcr.io` e, **só se tudo passar**, cria o release com as novidades. Uma etiqueta fora da `main` ou sem seção no `CHANGELOG.md` é recusada.
+3. O GitHub roda todos os testes, publica as sete imagens no `ghcr.io` e, **só se tudo passar**, cria o release com as novidades. Uma etiqueta fora da `main` ou sem seção no `CHANGELOG.md` é recusada.
 
-**Só na primeira vez:** o GitHub cria os pacotes como privados. Em *Packages*, torne públicos os seis `codice-*`; até lá ninguém de fora consegue baixá-los.
+**Só na primeira vez:** o GitHub cria os pacotes como privados. Em *Packages*, torne públicos os sete `codice-*`; até lá ninguém de fora consegue baixá-los.

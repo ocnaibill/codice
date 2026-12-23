@@ -87,6 +87,11 @@ describe('what the server says', () => {
 
   // Messages for programs that call the API, which no screen of the app brings about: they are not translated.
   const FOR_PROGRAMS = [
+    // the reasons an update is refused, which the handler says in Portuguese (DEC-204)
+    'the updater is not running',
+    'an update is already running',
+    'this copy was built from the source, not from a published version',
+    'that version is not a newer published one',
     // a picture found by the search for covers that is no longer in the folder that expires: the window says it in its own words
     'Cover not found',
     // the categories, which the screens send from the tree they show (a name is checked before it is sent)

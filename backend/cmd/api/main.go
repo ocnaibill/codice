@@ -21,6 +21,7 @@ import (
 	"github.com/ocnaibill/codice/backend/internal/performance"
 	"github.com/ocnaibill/codice/backend/internal/sessions"
 	"github.com/ocnaibill/codice/backend/internal/storage"
+	"github.com/ocnaibill/codice/backend/internal/updates"
 	"github.com/ocnaibill/codice/backend/internal/version"
 	"github.com/ocnaibill/codice/backend/internal/wiki"
 )
@@ -235,6 +236,14 @@ func main() {
 	}
 	go dedupeRunner.LoopPool(context.Background(), 5*time.Second, func() int { return tuning.Get(performance.DedupeJobs) })
 
+	// New versions (DEC-204). CODICE_UPDATES_DIR is the folder shared with the updater; without it the owner is told of a version and
+	// updates on the server.
+	updater := &updates.Service{
+		DB: db, Current: version.Version, Source: updates.Source{URL: os.Getenv("CODICE_UPDATE_URL")},
+		Exchange: updates.Exchange{Dir: os.Getenv("CODICE_UPDATES_DIR")},
+	}
+	go updater.Loop(context.Background())
+
 	// 4. Configure Router
 	r := newRouter(routerDeps{
 		CatalogGate: catalogGate.Middleware(),
@@ -253,6 +262,7 @@ func main() {
 		Logins:         loginRecord,
 		DataExport:     dataExport,
 		BackupPanel:    backupPanel,
+		Updates:        updater,
 		Version:        version.Version,
 		SourceURL:      sourceURL,
 		Directory:      directory,

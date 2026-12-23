@@ -50,6 +50,28 @@ function usePanelAction(path) {
 }
 export const useRunBackup = () => usePanelAction('/admin/backup/run');
 export const useVerifyBackup = () => usePanelAction('/admin/backup/verify');
+
+/** The versions that came out after this one, and how an update is going (DEC-204). While one runs it asks every few seconds: the API
+ *  goes away in the middle, and what was known stays on the screen until it is back. */
+export function useUpdates() {
+  return useQuery({
+    queryKey: ['admin', 'updates'],
+    queryFn: async () => (await api.get('/admin/updates')).data,
+    staleTime: 0,
+    refetchInterval: (query) => (query.state.data?.pending || query.state.data?.status?.state === 'running' ? POLL_MS : false),
+  });
+}
+function useUpdatesAction(request, keep = true) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => (await request(body)).data,
+    onSuccess: (data) => (keep ? queryClient.setQueryData(['admin', 'updates'], data) : queryClient.invalidateQueries({ queryKey: ['admin', 'updates'] })),
+  });
+}
+export const useCheckUpdates = () => useUpdatesAction(() => api.post('/admin/updates/check'));
+export const useSetUpdates = () => useUpdatesAction((settings) => api.put('/admin/updates/settings', settings));
+export const useRunUpdate = () => useUpdatesAction((body) => api.post('/admin/updates/run', body), false);
+
 /** The public health of the API by component (RF-021). The answer is the same JSON when something is down (HTTP 503), so a
  *  down database is shown, not treated as a failure to load. It asks again every half minute while the tab is open. */
 export function useHealth() {

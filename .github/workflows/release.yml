@@ -76,6 +76,7 @@ jobs:
         include:
           - { name: backend, context: backend, target: "" }
           - { name: frontend, context: frontend, target: "" }
+          - { name: updater, context: backend, target: updater }
           - { name: worker, context: worker, target: runtime }
           - { name: embeddings, context: worker, target: embeddings }
           - { name: ocr, context: worker, target: ocr }
@@ -143,7 +144,7 @@ jobs:
           done | jq -s add)
           jq -n --arg v "$VERSION" --arg c "$GITHUB_SHA" --argjson s "$schema" --argjson i "$images" \
             '{version: $v, commit: $c, schemaVersion: $s, images: $i}' | tee codice-release.json
-          test "$(jq '.images | length' codice-release.json)" = 6
+          test "$(jq '.images | length' codice-release.json)" = 7
       - name: Publish
         run: |
           scripts/release-notes.sh "$VERSION" > notes.md

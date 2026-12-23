@@ -19,6 +19,10 @@ const QUIET_PERFORMANCE = {
   overridden: [], limits: { catalogReads: { min: 1, max: 20 }, dedupeJobs: { min: 1, max: 4 }, ocrPages: { min: 1, max: 8 }, ocrThreads: { min: 1, max: 8 } },
   machine: { cores: 8, memoryBytes: 16 * 1024 ** 3 }, warnings: [], ocr: { reported: false, pages: 0, threads: 0 },
 };
+const NO_UPDATES = {
+  current: '1.0.0', numbered: true, settings: { check: true, auto: false, hour: 4, timezone: 'UTC' }, releases: [],
+  checkedAt: null, checkFailed: false, ready: false, pending: false, status: null,
+};
 const OFF = { enabled: false, packages: [], job: null };
 const QUIET = { pending: 0, running: 0, failedRecent: 0, oldestWaiting: null };
 const ROOMY = { freeBytes: 80 * 1024 ** 3, totalBytes: 100 * 1024 ** 3 };
@@ -35,6 +39,7 @@ const SERVICES = [
 async function open({ last = null, queue = QUIET, storage = ROOMY, health = { status: 'ok', components: { database: 'ok', redis: 'ok' } }, backupError, panel = OFF, isOwner = false, services = SERVICES, servicesError } = {}) {
   api.get.mockImplementation(async (url) => {
     if (url === '/admin/performance') return { data: QUIET_PERFORMANCE };
+    if (url === '/admin/updates') return { data: NO_UPDATES };
     if (url === '/healthz') return { data: health };
     if (url === '/admin/services') {
       if (servicesError) throw servicesError;
