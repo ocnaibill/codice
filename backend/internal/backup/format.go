@@ -32,8 +32,11 @@ const (
 // of every package: a backup travels and lingers, and a restored instance must not
 // revive a session, an app token or a link that was revoked after the backup. The record of sign-ins is a log of
 // addresses kept for a time the owner sets; a package that outlived it would break that promise. The requests for a person's own
-// data point at files that are a day old at most: restored, they would point at nothing.
-var credentialTables = []string{"sessions", "app_tokens", "invitations", "password_resets", "link_tickets", "login_events", "data_exports"}
+// data point at files that are a day old at most: restored, they would point at nothing. What each device last saw of a book
+// (kosync_seen) is about an app token: without the token it means nothing, and its foreign key would stop the restore.
+//
+// A table that references one of these must be here too (TestCredentialTables_NothingInAPackageReferencesWhatIsLeftOut).
+var credentialTables = []string{"sessions", "app_tokens", "invitations", "password_resets", "link_tickets", "login_events", "data_exports", "kosync_seen"}
 
 // derivedTables hold what is made from the files: the text extracted for search, and the fingerprint of it that
 // finds the same text in another file (#38). Their data is left

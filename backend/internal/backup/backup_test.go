@@ -18,6 +18,8 @@ import (
 
 	"github.com/ocnaibill/codice/backend/internal/database"
 	"github.com/ocnaibill/codice/backend/internal/testdb"
+
+	"github.com/lib/pq"
 )
 
 var ctx = context.Background()
@@ -68,6 +70,8 @@ func newSource(t *testing.T) *source {
 	// Credentials that must never travel in a package.
 	s.exec(`INSERT INTO sessions (user_id, expires_at) VALUES ($1, now() + interval '1 day')`, ownerID)
 	s.exec(`INSERT INTO app_tokens (user_id, name, token_hash) VALUES ($1, 'kobo', repeat('a', 64))`, readerID)
+	// What that device last saw of a book: it is about the token, so it goes where the token goes.
+	s.exec(`INSERT INTO kosync_seen (user_id, file_id, token_id, revision) SELECT $1, (SELECT min(id) FROM files), id, 3 FROM app_tokens`, readerID)
 	s.exec(`INSERT INTO login_events (result, method, user_id, ip) VALUES ('success', 'local', $1, '203.0.113.7')`, ownerID)
 	s.exec(`INSERT INTO data_exports (user_id) VALUES ($1)`, ownerID)
 	s.exec(`INSERT INTO invitations (token_hash, role, expires_at) VALUES (repeat('b', 64), 'reader', now() + interval '1 day')`)
@@ -498,6 +502,56 @@ func TestCreate_PackageHoldsWhatItPromisesAndNoCredentials(t *testing.T) {
 	}
 	if scalar(t, db, `SELECT count(*) FROM users`) != "2" {
 		t.Error("the accounts did not come back")
+	}
+}
+
+// A foreign key from a table whose rows travel to one whose rows do not stops the restore of any instance that uses it.
+func TestCredentialTables_NothingInAPackageReferencesWhatIsLeftOut(t *testing.T) {
+	s := newSource(t)
+	out := append(append([]string{}, credentialTables...), derivedTables...)
+	rows, err := s.db.Query(`
+		SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint
+		WHERE contype = 'f' AND confrelid::regclass::text = ANY($1) AND NOT conrelid::regclass::text = ANY($1)`, pq.Array(out))
+	s.must(err)
+	defer rows.Close()
+	for rows.Next() {
+		var from, to string
+		s.must(rows.Scan(&from, &to))
+		t.Errorf("%s is in every package and references %s, which is in none: leave its data out too", from, to)
+	}
+}
+
+// Packages made before kosync_seen was left out carry rows that point at app tokens they do not have.
+func TestRestore_APackageThatCarriesRowsOfCredentialTablesStillRestores(t *testing.T) {
+	s := newSource(t)
+	all := credentialTables
+	credentialTables = nil
+	for _, table := range all {
+		if table != "kosync_seen" {
+			credentialTables = append(credentialTables, table)
+		}
+	}
+	old, _ := s.backup(false, "")
+	credentialTables = all
+
+	for _, create := range []bool{false, true} {
+		tg := newTarget(t, s.dsn, create)
+		if _, err := tg.restore(old); err != nil {
+			t.Fatalf("an old package (empty database there: %v): %v", create, err)
+		}
+		db := tg.open()
+		if n := scalar(t, db, `SELECT count(*) FROM kosync_seen`); n != "0" {
+			t.Errorf("kosync_seen came back with %s rows", n)
+		}
+		if n := scalar(t, db, `SELECT count(*) FROM notes`); n != "2" {
+			t.Errorf("notes = %s, want 2", n)
+		}
+		if n := scalar(t, db, `SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND conrelid = 'kosync_seen'::regclass`); n != "3" {
+			t.Errorf("kosync_seen has %s foreign keys, want 3", n)
+		}
+	}
+	if _, err := Verify(ctx, VerifyOptions{In: bytes.NewReader(old), DatabaseURL: s.dsn, Deep: true, TmpDir: t.TempDir()}); err != nil {
+		t.Errorf("rehearsing an old package: %v", err)
 	}
 }
 
@@ -1128,7 +1182,9 @@ func useMatchingTools(t *testing.T, db *sql.DB) {
 	}
 	dir := t.TempDir()
 	for _, name := range []string{"pg_dump", "pg_restore"} {
-		script := fmt.Sprintf("#!/bin/sh\nexec docker exec -i -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE %s %s \"$@\"\n", container, name)
+		// The list of what to restore is a file on this side: it goes into the container under the same name.
+		send := fmt.Sprintf("for a in \"$@\"; do case \"$a\" in --use-list=*) f=${a#--use-list=}; docker exec -i %s sh -c 'mkdir -p \"$(dirname \"$1\")\" && cat > \"$1\"' sh \"$f\" < \"$f\";; esac; done\n", container)
+		script := "#!/bin/sh\n" + send + fmt.Sprintf("exec docker exec -i -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGUSER -e PGPASSWORD -e PGDATABASE -e PGSSLMODE %s %s \"$@\"\n", container, name)
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
