@@ -34,6 +34,24 @@ Códice is built with a focus on performance, resilience, and low resource consu
 
 O `docker-compose.full.yml` sobe a pilha inteira em contêineres: PostgreSQL, Redis, a API, o worker e o site (nginx). Precisa de Docker com o plugin Compose v2.
 
+### Com o instalador
+
+Numa máquina com processador x86-64 (amd64) e uns 6 GB livres, fora os livros:
+
+```bash
+curl -fLO https://github.com/ocnaibill/codice/releases/latest/download/install.sh
+```
+
+```bash
+sh install.sh
+```
+
+É um script só, para ler antes de rodar se quiser. Ele pergunta em que pasta instalar, em que porta, se os outros aparelhos da rede podem abrir e se as versões novas podem ser instaladas pelo painel (o serviço que faz isso controla o Docker da máquina; desligado, a menos que você diga sim). Depois gera as senhas, baixa a versão mais recente e liga tudo. Não instala o Docker e não mexe numa instalação que já existe. Para rodar sem perguntas, veja `sh install.sh --help`.
+
+No fim, **guarde uma cópia do `.env` fora da máquina** e agende o backup. Na pasta da instalação, `docker compose ps`, `logs` e `up -d` funcionam sem mais nada: onde este texto e o guia usam `-f docker-compose.full.yml`, pode deixar de fora.
+
+### À mão
+
 ```bash
 cp .env.example .env
 ```
